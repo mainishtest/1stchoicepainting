@@ -291,36 +291,42 @@ sup.post("/super/provision/:id", async (c) => {
   const dup = await sql`SELECT 1 FROM organizations WHERE slug = ${slug}`;
   if (dup.length) return c.text(`Slug already in use: ${slug}`, 400);
 
-  // Create org
-  const trialInterval = `${trialDays} days`;
-  const orgRows = await sql`
-    INSERT INTO organizations (slug, display_name, reply_to_email, notify_email, phone, status, trial_ends_at, sending_mode)
-    VALUES (${slug}, ${displayName}, ${replyTo}, ${replyTo}, ${phone}, 'trial', now() + ${trialInterval}::INTERVAL, 'shared')
-    RETURNING id
-  `;
-  const orgId = orgRows[0].id;
-
-  // Upsert owner user
-  const userRows = await sql`
-    INSERT INTO users (email, name)
-    VALUES (${ownerEmail}, ${ownerName})
-    ON CONFLICT (email) DO UPDATE SET name = COALESCE(users.name, EXCLUDED.name)
-    RETURNING id
-  `;
-  const userId = userRows[0].id;
-
-  // Invite token (owner accepts + sets password)
+  const actorId = c.get("user").id;
+  const actorEmail = c.get("user").email;
   const inviteToken = randomToken(24);
-  await sql`
-    INSERT INTO memberships (user_id, organization_id, role, invite_token, invite_expires_at, invited_by)
-    VALUES (${userId}, ${orgId}, 'owner', ${inviteToken}, now() + ${trialInterval}::INTERVAL, ${c.get("user").id})
+  const trialInterval = `${trialDays} days`;
+
+  // Run all DB writes in a single SQL DO block so it's atomic
+  const result = await sql`
+    WITH new_org AS (
+      INSERT INTO organizations (slug, display_name, reply_to_email, notify_email, phone, status, trial_ends_at, sending_mode)
+      VALUES (${slug}, ${displayName}, ${replyTo}, ${replyTo}, ${phone}, 'trial', now() + ${trialInterval}::INTERVAL, 'shared')
+      RETURNING id
+    ),
+    new_user AS (
+      INSERT INTO users (email, name)
+      VALUES (${ownerEmail}, ${ownerName})
+      ON CONFLICT (email) DO UPDATE SET name = COALESCE(users.name, EXCLUDED.name)
+      RETURNING id
+    ),
+    new_mem AS (
+      INSERT INTO memberships (user_id, organization_id, role, invite_token, invite_expires_at, invited_by)
+      SELECT new_user.id, new_org.id, 'owner', ${inviteToken}, now() + ${trialInterval}::INTERVAL, ${actorId}::UUID
+      FROM new_user, new_org
+      RETURNING organization_id
+    ),
+    link_trial AS (
+      UPDATE trial_signups
+      SET provisioned_org_id = (SELECT id FROM new_org),
+          status = 'converted'
+      WHERE id = ${id}
+    )
+    SELECT id FROM new_org
   `;
+  const orgId = result[0].id;
 
-  // Link trial signup
-  await sql`UPDATE trial_signups SET provisioned_org_id = ${orgId}, status = 'provisioned' WHERE id = ${id}`;
-
-  // Send invite email
-  const inviteUrl = `${c.env.SITE_URL}/invite/${inviteToken}`;
+  // Send invite email (outside transaction — OK if this fails, org still exists)
+  const inviteUrl = `${c.env.SITE_URL || 'https://videodoorknock.com'}/invite/${inviteToken}`;
   const html = `
     <p>Hi${ownerName ? " " + esc(ownerName) : ""},</p>
     <p>Your Video Door Knock trial for <strong>${esc(displayName)}</strong> is ready.</p>
@@ -328,18 +334,21 @@ sup.post("/super/provision/:id", async (c) => {
     <p><a href="${inviteUrl}" style="background:#007bff;color:#fff;padding:12px 20px;text-decoration:none;border-radius:8px;display:inline-block">Accept invite & set password</a></p>
     <p>Or copy this link: ${inviteUrl}</p>
   `;
-  await sendPlatformEmail(c.env, {
-    to: [ownerEmail],
-    subject: `Your ${displayName} trial is ready`,
-    html,
-  });
+  c.executionCtx.waitUntil(
+    sendPlatformEmail(c.env, {
+      to: [ownerEmail],
+      subject: `Your ${displayName} trial is ready`,
+      html,
+    })
+  );
 
-  const actor = c.get("user");
-  await writeAudit(c.env, c, {
-    actorUserId: actor.id, actorEmail: actor.email, organizationId: orgId,
-    action: "org.provision", targetKind: "organization", targetId: orgId,
-    metadata: { slug, display_name: displayName, owner_email: ownerEmail, trial_days: trialDays, from_trial_signup: id },
-  });
+  c.executionCtx.waitUntil(
+    writeAudit(c.env, c, {
+      actorUserId: actorId, actorEmail, organizationId: orgId,
+      action: "org.provision", targetKind: "organization", targetId: orgId,
+      metadata: { slug, display_name: displayName, owner_email: ownerEmail, trial_days: trialDays, from_trial_signup: id },
+    })
+  );
 
   return c.redirect(`/super/org/${orgId}`);
 });
