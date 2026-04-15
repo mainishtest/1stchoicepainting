@@ -8,7 +8,7 @@ import { requireSuperAdmin, setActiveOrg, layoutCtx, type Ctx } from "../lib/ses
 import { getCookie } from "hono/cookie";
 import { SESSION_COOKIE } from "../lib/session";
 import { sendPlatformEmail } from "../lib/email";
-import { randomToken, sha256Hex } from "../lib/password";
+import { randomToken } from "../lib/password";
 import { writeAudit } from "../lib/audit";
 
 const sup = new Hono<Ctx>();
@@ -44,7 +44,13 @@ sup.get("/super", async (c) => {
       (SELECT COUNT(*) FROM users) AS users,
       (SELECT COUNT(*) FROM landing_pages) AS pages,
       (SELECT COUNT(*) FROM leads) AS leads,
-      (SELECT COUNT(*) FROM leads WHERE created_at > now() - INTERVAL '30 days') AS leads_30d
+      (SELECT COUNT(*) FROM leads WHERE created_at > now() - INTERVAL '30 days') AS leads_30d,
+      (SELECT COUNT(*) FROM leads WHERE status = 'won') AS won_all,
+      (SELECT COUNT(*) FROM leads WHERE status = 'won' AND created_at > now() - INTERVAL '30 days') AS won_30d,
+      (SELECT COALESCE(SUM(job_value), 0) FROM leads WHERE status = 'won') AS revenue_all,
+      (SELECT COALESCE(SUM(scan_count), 0) FROM landing_pages) AS scans_all,
+      (SELECT COUNT(*) FROM organizations WHERE status = 'trial') AS trial_orgs,
+      (SELECT COUNT(*) FROM organizations WHERE status = 'active') AS active_orgs
   `;
   const t: any = totals[0];
 
@@ -77,11 +83,20 @@ sup.get("/super", async (c) => {
     <p class="text-muted mb-4">Logged in as ${esc(c.get("user").email)} — cross-org view &middot; <a href="/super/audit">audit log</a></p>
 
     <div class="stat-grid">
-      <div class="stat-card"><div class="number">${t.orgs}</div><div class="label">Orgs</div></div>
+      <div class="stat-card"><div class="number">${t.active_orgs}<span style="font-size:14px;color:#888">/${t.orgs}</span></div><div class="label">Active / Total Orgs</div></div>
       <div class="stat-card"><div class="number">${t.users}</div><div class="label">Users</div></div>
-      <div class="stat-card"><div class="number">${t.pages}</div><div class="label">Landing pages</div></div>
-      <div class="stat-card"><div class="number">${t.leads}</div><div class="label">Leads (all-time)</div></div>
-      <div class="stat-card"><div class="number">${t.leads_30d}</div><div class="label">Leads (30d)</div></div>
+      <div class="stat-card"><div class="number">${t.scans_all}</div><div class="label">Total Scans</div></div>
+      <div class="stat-card"><div class="number">${t.pages}</div><div class="label">Landing Pages</div></div>
+      <div class="stat-card"><div class="number">${t.leads} <span style="font-size:14px;color:#888">(${t.leads_30d} /30d)</span></div><div class="label">Leads</div></div>
+      <div class="stat-card"><div class="number">${t.won_all} <span style="font-size:14px;color:#888">(${t.won_30d} /30d)</span></div><div class="label">Jobs Won</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <h2 style="margin-top:0">Quick User Search</h2>
+      <form method="GET" action="/super/users" style="display:flex;gap:8px">
+        <input name="q" placeholder="Search by email or name" style="flex:1;padding:10px;border:1.5px solid #ddd;border-radius:8px;font-size:14px">
+        <button class="btn" type="submit">Search</button>
+      </form>
     </div>
 
     <h2>Pending trial signups</h2>
@@ -277,9 +292,10 @@ sup.post("/super/provision/:id", async (c) => {
   if (dup.length) return c.text(`Slug already in use: ${slug}`, 400);
 
   // Create org
+  const trialInterval = `${trialDays} days`;
   const orgRows = await sql`
     INSERT INTO organizations (slug, display_name, reply_to_email, notify_email, phone, status, trial_ends_at, sending_mode)
-    VALUES (${slug}, ${displayName}, ${replyTo}, ${replyTo}, ${phone}, 'trial', now() + (${trialDays} || ' days')::INTERVAL, 'shared')
+    VALUES (${slug}, ${displayName}, ${replyTo}, ${replyTo}, ${phone}, 'trial', now() + ${trialInterval}::INTERVAL, 'shared')
     RETURNING id
   `;
   const orgId = orgRows[0].id;
@@ -295,10 +311,9 @@ sup.post("/super/provision/:id", async (c) => {
 
   // Invite token (owner accepts + sets password)
   const inviteToken = randomToken(24);
-  const inviteHash = await sha256Hex(inviteToken);
   await sql`
-    INSERT INTO memberships (user_id, organization_id, role, invite_token_hash, invited_by, invited_at)
-    VALUES (${userId}, ${orgId}, 'owner', ${inviteHash}, ${c.get("user").id}, now())
+    INSERT INTO memberships (user_id, organization_id, role, invite_token, invite_expires_at, invited_by)
+    VALUES (${userId}, ${orgId}, 'owner', ${inviteToken}, now() + ${trialInterval}::INTERVAL, ${c.get("user").id})
   `;
 
   // Link trial signup
@@ -327,6 +342,49 @@ sup.post("/super/provision/:id", async (c) => {
   });
 
   return c.redirect(`/super/org/${orgId}`);
+});
+
+// ── User search ──
+sup.get("/super/users", async (c) => {
+  const sql = getDb(c.env);
+  const q = new URL(c.req.url).searchParams.get("q")?.trim() || "";
+
+  const users = q
+    ? await sql`
+        SELECT u.id, u.email, u.name, u.is_super_admin, u.last_login_at, u.created_at,
+          (SELECT COUNT(*) FROM memberships m WHERE m.user_id = u.id AND m.is_active) as org_count
+        FROM users u
+        WHERE LOWER(u.email) LIKE ${"%" + q.toLowerCase() + "%"}
+           OR LOWER(COALESCE(u.name, '')) LIKE ${"%" + q.toLowerCase() + "%"}
+        ORDER BY u.created_at DESC LIMIT 50
+      `
+    : await sql`
+        SELECT u.id, u.email, u.name, u.is_super_admin, u.last_login_at, u.created_at,
+          (SELECT COUNT(*) FROM memberships m WHERE m.user_id = u.id AND m.is_active) as org_count
+        FROM users u
+        ORDER BY u.created_at DESC LIMIT 50
+      `;
+
+  const rowsHtml = users.map((u: any) => `<tr>
+    <td><strong>${esc(u.name || "—")}</strong><br><span class="text-muted">${esc(u.email)}</span></td>
+    <td>${u.is_super_admin ? '<span class="badge badge-active">super</span>' : ""}</td>
+    <td>${u.org_count}</td>
+    <td>${u.last_login_at ? new Date(u.last_login_at).toLocaleDateString() : '<span class="text-muted">never</span>'}</td>
+    <td>${new Date(u.created_at).toLocaleDateString()}</td>
+  </tr>`).join("");
+
+  return c.html(adminLayout("Users", `
+    <p><a href="/super">← back to super-admin</a></p>
+    <h1>Users ${q ? `matching "${esc(q)}"` : "(recent)"}</h1>
+    <form method="GET" action="/super/users" style="margin-bottom:16px;display:flex;gap:8px">
+      <input name="q" value="${esc(q)}" placeholder="Search by email or name" style="flex:1;padding:10px;border:1.5px solid #ddd;border-radius:8px;font-size:14px">
+      <button class="btn btn-sm" type="submit">Search</button>
+    </form>
+    <div class="card"><table>
+      <tr><th>User</th><th>Role</th><th>Orgs</th><th>Last Login</th><th>Created</th></tr>
+      ${rowsHtml}
+    </table></div>
+  `, layoutCtx(c)));
 });
 
 // ── Audit log viewer ──
