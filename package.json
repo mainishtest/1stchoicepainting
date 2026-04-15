@@ -1,0 +1,19 @@
+{
+  "name": "video-door-knock",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:push": "echo 'Run schema.sql against your Neon database via the Neon SQL Editor or psql'"
+  },
+  "dependencies": {
+    "hono": "^4.4.0",
+    "@neondatabase/serverless": "^0.9.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240512.0",
+    "wrangler": "^3.57.0",
+    "typescript": "^5.4.0"
+  }
+}

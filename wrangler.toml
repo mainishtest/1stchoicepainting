@@ -1,0 +1,42 @@
+name = "1stchoicepainting"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# ── Custom Domain ──
+workers_dev = true
+routes = [
+  { pattern = "videodoorknock.com", custom_domain = true },
+  { pattern = "www.videodoorknock.com", custom_domain = true }
+]
+
+# ── Static Assets ──
+[assets]
+directory = "./public"
+
+# ── R2 Video Bucket ──
+[[r2_buckets]]
+binding = "VIDEO_BUCKET"
+bucket_name = "vdk-videos"
+
+# ── Scheduled cleanup (14-day video expiration) ──
+[triggers]
+crons = ["0 7 * * *"]  # 07:00 UTC daily (~midnight Pacific)
+
+# ── Environment Variables ──
+# Secrets (set with: wrangler secret put <NAME>):
+#   DATABASE_URL            - Neon connection string (pooled)
+#   RESEND_API_KEY          - Resend email API key
+#   STRIPE_SECRET_KEY       - Stripe API key (for billing)
+#   STRIPE_WEBHOOK_SECRET   - Stripe webhook signing secret
+#   CF_API_TOKEN            - Cloudflare API token (Zone:SSL/TLS edit, custom_hostnames)
+#   CF_ZONE_ID              - Cloudflare Zone ID for videodoorknock.com
+#   ADMIN_PASSWORD          - legacy fallback (no longer used — kept to satisfy Env type)
+
+[vars]
+COMPANY_NAME = "1st Choice Painting"
+COMPANY_PHONE = "(208) 906-6365"
+COMPANY_TAGLINE = "Family-Owned. Local to the Treasure Valley."
+SITE_URL = "https://videodoorknock.com"
+NOTIFY_EMAIL = "Jeffrey@1stchoicepaintingid.com"
+CF_FALLBACK_ORIGIN = "videodoorknock.com"
