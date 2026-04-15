@@ -559,7 +559,7 @@ function trialSuccessPage(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>You're In &mdash; Video Door Knock Free Trial</title>
+  <title>Account Created &mdash; Video Door Knock</title>
   <link rel="icon" type="image/png" sizes="32x32" href="/api/video/static/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/api/video/static/favicon-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -568,55 +568,68 @@ function trialSuccessPage(): string {
     *{margin:0;padding:0;box-sizing:border-box}
     body{font-family:'Inter',sans-serif;background:#f5f7fa;color:#1a1a1a;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
     .card{background:#fff;border-radius:16px;padding:48px 32px;max-width:520px;width:100%;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)}
-    .check{width:64px;height:64px;background:#e8f5e9;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 20px}
+    .check{width:72px;height:72px;background:#e8f5e9;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 24px}
     h1{font-size:26px;font-weight:800;margin-bottom:8px;color:#2e7d32}
-    .sub{font-size:16px;color:#555;line-height:1.5;margin-bottom:20px}
+    .sub{font-size:16px;color:#555;line-height:1.6;margin-bottom:8px}
+    .email-box{background:#f0f7ff;border:1px solid #d0e3f7;border-radius:12px;padding:20px 24px;margin:24px 0;text-align:center}
+    .email-box .icon{font-size:32px;margin-bottom:8px}
+    .email-box h3{font-size:16px;font-weight:700;color:#1a56db;margin-bottom:6px}
+    .email-box p{font-size:14px;color:#555;line-height:1.5;margin:0}
     .steps{text-align:left;margin:24px 0;background:#f8f9fa;border-radius:12px;padding:20px}
     .step{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid #eee}
     .step:last-child{border-bottom:none}
     .step-n{width:28px;height:28px;background:#007bff;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;flex-shrink:0}
     .step strong{font-size:14px;display:block;margin-bottom:2px;color:#111}
     .step p{font-size:13px;color:#888;margin:0;line-height:1.5}
-    .btn{display:inline-block;padding:14px 32px;background:#007bff;color:#fff;font-size:16px;font-weight:700;border-radius:8px;text-decoration:none;margin-top:20px}
-    .btn:hover{background:#0069d9}
-    .fine{font-size:13px;color:#aaa;margin-top:16px}
+    .btn-primary{display:inline-block;padding:16px 40px;background:#007bff;color:#fff;font-size:16px;font-weight:700;border-radius:8px;text-decoration:none;margin-top:24px;transition:background .2s}
+    .btn-primary:hover{background:#0069d9}
+    .btn-secondary{display:inline-block;padding:10px 24px;color:#007bff;font-size:14px;font-weight:600;text-decoration:none;margin-top:12px}
+    .btn-secondary:hover{text-decoration:underline}
+    .fine{font-size:13px;color:#aaa;margin-top:20px;line-height:1.5}
   </style>
 </head>
 <body>
   <div class="card">
     <div class="check">
-      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2e7d32" stroke-width="3" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#2e7d32" stroke-width="3" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>
     </div>
-    <h1>Setup complete &mdash; we've got it from here.</h1>
-    <p class="sub">Thanks for filling that out. Our setup team has everything we need to build your account &mdash; no phone call required.</p>
+    <h1>Your account has been created!</h1>
+    <p class="sub">Welcome to Video Door Knock. Your trial account is ready and waiting for you.</p>
+
+    <div class="email-box">
+      <div class="icon">&#9993;</div>
+      <h3>Check your email</h3>
+      <p>We just sent you an email with a link to set your password and log in to your new dashboard.</p>
+    </div>
 
     <div class="steps">
       <div class="step">
         <div class="step-n">1</div>
         <div>
-          <strong>We build your account</strong>
-          <p>Within one business day, we'll spin up your dashboard, your first landing page, and (if needed) record your intro video.</p>
+          <strong>Set your password</strong>
+          <p>Click the link in your email (or use the button below) to create your password and log in.</p>
         </div>
       </div>
       <div class="step">
         <div class="step-n">2</div>
         <div>
-          <strong>You get a login email</strong>
-          <p>Login link, QR code PDF ready to print, and a 3-minute walkthrough video.</p>
+          <strong>Explore your dashboard</strong>
+          <p>Your landing page builder, lead tracker, and QR code generator are all ready to go.</p>
         </div>
       </div>
       <div class="step">
         <div class="step-n">3</div>
         <div>
           <strong>Drop it at a real door</strong>
-          <p>Watch leads roll in. Your 14-day trial starts when you log in &mdash; no charge.</p>
+          <p>Record a video, print a QR sticker, and watch leads roll in. Your 14-day free trial starts now.</p>
         </div>
       </div>
     </div>
 
-    <p style="font-size:14px;color:#555"><strong>Questions?</strong> Just reply to the email I'm about to send.</p>
-    <a href="/sell" class="btn">Back to Home</a>
-    <p class="fine">Didn't get the email? Check spam, or reach us at hello@videodoorknock.com.</p>
+    <a href="/login" class="btn-primary">Log In / Create Password</a>
+    <br>
+    <a href="/sell" class="btn-secondary">Back to Home</a>
+    <p class="fine">Didn't get the email? Check your spam folder, or reach us at hello@videodoorknock.com.</p>
   </div>
 </body>
 </html>`;
