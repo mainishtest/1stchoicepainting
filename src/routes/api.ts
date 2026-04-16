@@ -314,6 +314,33 @@ api.post("/api/org/profile", async (c) => {
   return c.redirect("/admin/settings");
 });
 
+// ── POST /api/org/branding (owner-only) ──
+api.post("/api/org/branding", async (c) => {
+  const sql = getDb(c.env);
+  const org = c.get("org");
+  const body = await c.req.json();
+  const { logo_key, brand_color, tagline, phone, website, service_areas, services } = body;
+
+  // Parse services from comma-separated string into JSON array
+  const servicesArr: string[] = services
+    ? String(services).split(",").map((s: string) => s.trim()).filter(Boolean)
+    : [];
+
+  await sql`
+    UPDATE organizations SET
+      logo_key = ${logo_key || null},
+      brand_color = ${brand_color || null},
+      tagline = ${tagline || null},
+      phone = ${phone || null},
+      website = ${website || null},
+      service_areas = ${service_areas || null},
+      services = ${JSON.stringify(servicesArr)},
+      updated_at = now()
+    WHERE id = ${org.id}
+  `;
+  return c.json({ ok: true });
+});
+
 // ── POST /api/org/landing-domain (owner-only) ──
 api.post("/api/org/landing-domain", async (c) => {
   const sql = getDb(c.env);
@@ -531,6 +558,56 @@ api.post("/api/org/billing-portal", async (c) => {
   return c.redirect(session.url);
 });
 
+// ── POST /api/hardware/checkout — create Stripe Checkout session for printer bundle ──
+api.post("/api/hardware/checkout", async (c) => {
+  let body: any;
+  try { body = await c.req.json(); } catch { return c.json({ error: "Invalid request" }, 400); }
+
+  const trialId = (body.trial_id || "").toString().trim();
+  const qty = Math.max(1, Math.min(10, parseInt(body.qty || "1", 10)));
+
+  if (!trialId || !/^[0-9a-f-]{36}$/i.test(trialId)) {
+    return c.json({ error: "Invalid trial ID" }, 400);
+  }
+  if (!c.env.STRIPE_SECRET_KEY) {
+    return c.json({ error: "Stripe not configured" }, 500);
+  }
+
+  const siteUrl = c.env.SITE_URL || "https://videodoorknock.com";
+  const unitCents = 9900; // $99.00
+  const PRINTER_BUNDLE_PRODUCT_ID = "prod_ULcagqfzPkJ6BX";
+
+  const params = new URLSearchParams();
+  params.set("mode", "payment");
+  params.set("payment_method_types[0]", "card");
+  // Use the existing Stripe product so its name, description, and images show on checkout
+  params.set("line_items[0][price_data][currency]", "usd");
+  params.set("line_items[0][price_data][unit_amount]", String(unitCents));
+  params.set("line_items[0][price_data][product]", PRINTER_BUNDLE_PRODUCT_ID);
+  params.set("line_items[0][quantity]", String(qty));
+  params.set("shipping_address_collection[allowed_countries][0]", "US");
+  params.set("metadata[type]", "hardware");
+  params.set("metadata[trial_id]", trialId);
+  params.set("metadata[qty]", String(qty));
+  params.set("metadata[sku]", "printer-bundle-v1");
+  params.set("success_url", `${siteUrl}/trial/setup?id=${encodeURIComponent(trialId)}&bundle=1`);
+  params.set("cancel_url", `${siteUrl}/trial/setup?id=${encodeURIComponent(trialId)}`);
+
+  const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${c.env.STRIPE_SECRET_KEY}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: params,
+  });
+  const session = await res.json() as { id?: string; url?: string; error?: { message: string } };
+  if (!res.ok || !session.url) {
+    return c.json({ error: session.error?.message || "Failed to create checkout session" }, 500);
+  }
+  return c.json({ ok: true, url: session.url, session_id: session.id });
+});
+
 // ── POST /api/stripe/webhook — syncs subscription state onto org ──
 api.post("/api/stripe/webhook", async (c) => {
   // Note: signature verification is required for production. Cloudflare Workers doesn't
@@ -575,6 +652,33 @@ api.post("/api/stripe/webhook", async (c) => {
     switch (event.type) {
       case "checkout.session.completed": {
         const sess = event.data.object;
+
+        // Hardware bundle order
+        if (sess.metadata?.type === "hardware") {
+          const trialId = sess.metadata?.trial_id || null;
+          const orderQty = parseInt(sess.metadata?.qty || "1", 10);
+          const unitCents = 9900;
+          const shipping = sess.shipping_details;
+          const shipAddr = shipping?.address ?? {};
+          await sql`
+            INSERT INTO hardware_orders (
+              trial_signup_id, product_sku, product_name,
+              qty, unit_price_cents, total_cents,
+              stripe_session_id, stripe_payment_intent_id, stripe_payment_status,
+              shipping_name, shipping_email, shipping_address
+            ) VALUES (
+              ${trialId}::UUID, 'printer-bundle-v1', 'QR Printer Bundle',
+              ${orderQty}, ${unitCents}, ${orderQty * unitCents},
+              ${sess.id}, ${sess.payment_intent || null}, 'paid',
+              ${shipping?.name || null}, ${sess.customer_details?.email || null},
+              ${JSON.stringify(shipAddr)}::JSONB
+            )
+            ON CONFLICT (stripe_session_id) DO NOTHING
+          `;
+          break;
+        }
+
+        // Software subscription
         const orgId = sess.metadata?.organization_id;
         if (orgId) {
           await applyToOrg(orgId, {
