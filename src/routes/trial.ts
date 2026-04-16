@@ -469,10 +469,39 @@ function trialPage(): string {
               </select>
             </div>
 
+            <!-- Leave-Behind System upsell -->
+            <div class="tr-bundle-wrap" id="bundleWrap">
+              <label class="tr-bundle-check">
+                <input type="checkbox" id="bundleCheck" name="bundle">
+                <span class="tr-bundle-label">
+                  <span class="tr-bundle-title">✅ Add the Leave-Behind System &mdash; <strong>$99</strong></span>
+                  <span class="tr-bundle-desc">Most doors don't answer. This one still gets you the lead.<br>
+                  Print a QR sticker in 10 seconds. Stick it on your door hanger. Walk away.<br>
+                  The homeowner scans it that night. Watches your video. Fills out your form.<br>
+                  <strong>You wake up to a lead from a door that was "dead."</strong></span>
+                  <span class="tr-bundle-bullets">
+                    <span>✔ Works with Video Door Knock — zero setup</span>
+                    <span>✔ 500 stickers included. No ink. Ever.</span>
+                    <span>✔ One job covers this 15&times; over</span>
+                  </span>
+                  <span class="tr-bundle-ships">Ships in 3–5 days. Add it now — your next shift is coming.</span>
+                </span>
+              </label>
+              <div class="tr-bundle-qty" id="bundleQtyRow" style="display:none">
+                <label for="bundleQty">Qty:</label>
+                <div class="tr-qty-controls">
+                  <button type="button" id="qtyMinus">&#8722;</button>
+                  <span id="qtyDisplay">1</span>
+                  <button type="button" id="qtyPlus">&#43;</button>
+                </div>
+                <span class="tr-bundle-total" id="bundleTotal">= $99</span>
+              </div>
+            </div>
+
             <button type="submit" id="submitBtn" class="tr-btn">
               Continue to Setup &rarr;
             </button>
-            <p class="tr-fine">No credit card. No charge. Cancel anytime.</p>
+            <p class="tr-fine">No credit card required for the trial. Leave-Behind System is a separate one-time charge via Stripe.</p>
             <div id="trialError" class="tr-error" style="display:none"></div>
           </form>
         </div>
@@ -496,6 +525,33 @@ function trialPage(): string {
   var form = document.getElementById('trialForm');
   var btn = document.getElementById('submitBtn');
   var err = document.getElementById('trialError');
+  var bundleCheck = document.getElementById('bundleCheck');
+  var bundleQtyRow = document.getElementById('bundleQtyRow');
+  var qtyDisplay = document.getElementById('qtyDisplay');
+  var bundleTotal = document.getElementById('bundleTotal');
+  var qty = 1;
+
+  // Show/hide qty row when checkbox toggled
+  bundleCheck.addEventListener('change', function(){
+    bundleQtyRow.style.display = this.checked ? 'flex' : 'none';
+    updateTotal();
+  });
+
+  // Qty controls
+  document.getElementById('qtyMinus').addEventListener('click', function(){
+    if(qty > 1){ qty--; updateQty(); }
+  });
+  document.getElementById('qtyPlus').addEventListener('click', function(){
+    if(qty < 10){ qty++; updateQty(); }
+  });
+
+  function updateQty(){
+    qtyDisplay.textContent = qty;
+    updateTotal();
+  }
+  function updateTotal(){
+    bundleTotal.textContent = '= $' + (99 * qty);
+  }
 
   function showErr(msg){
     err.textContent = msg;
@@ -521,9 +577,11 @@ function trialPage(): string {
       return;
     }
 
+    var wantBundle = bundleCheck.checked;
     btn.disabled = true;
-    btn.textContent = 'Starting your trial...';
+    btn.textContent = wantBundle ? 'Preparing your order...' : 'Starting your trial...';
 
+    // Step 1: create the trial signup
     fetch('/api/trial', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -531,19 +589,47 @@ function trialPage(): string {
     })
     .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, data: d }; }); })
     .then(function(res){
-      if(res.ok && res.data.ok && res.data.id){
-        // Step 1 complete → redirect to intake form (step 2)
-        window.location.href = '/trial/setup?id=' + encodeURIComponent(res.data.id);
-      } else {
+      if(!res.ok || !res.data.ok || !res.data.id){
         showErr(res.data.error || 'Something went wrong. Please try again.');
         btn.disabled = false;
-        btn.textContent = 'Continue to Setup →';
+        btn.textContent = wantBundle ? 'Preparing your order...' : 'Continue to Setup →';
+        return;
       }
+
+      var trialId = res.data.id;
+
+      if(!wantBundle){
+        // No bundle — go straight to intake
+        window.location.href = '/trial/setup?id=' + encodeURIComponent(trialId);
+        return;
+      }
+
+      // Bundle selected — create Stripe Checkout session
+      fetch('/api/hardware/checkout', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ trial_id: trialId, qty: qty })
+      })
+      .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, data: d }; }); })
+      .then(function(chk){
+        if(chk.ok && chk.data.url){
+          window.location.href = chk.data.url;
+        } else {
+          // Checkout failed — skip bundle, still go to intake
+          showErr('Could not start printer checkout. You can add it later. Redirecting...');
+          setTimeout(function(){
+            window.location.href = '/trial/setup?id=' + encodeURIComponent(trialId);
+          }, 2000);
+        }
+      })
+      .catch(function(){
+        window.location.href = '/trial/setup?id=' + encodeURIComponent(trialId);
+      });
     })
     .catch(function(){
       showErr('Connection error. Please try again.');
       btn.disabled = false;
-      btn.textContent = 'Continue to Setup →';
+      btn.textContent = wantBundle ? 'Preparing your order...' : 'Continue to Setup →';
     });
   });
 })();
@@ -697,6 +783,25 @@ body{font-family:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
 .tr-footer{padding:24px 0;text-align:center;font-size:12px;color:#aaa}
 .tr-footer a{color:#888;text-decoration:none;margin:0 4px}
 .tr-footer a:hover{color:#007bff}
+
+/* Printer bundle upsell */
+.tr-bundle-wrap{margin:16px 0 4px;border:2px solid #e5e7eb;border-radius:12px;overflow:hidden;transition:border-color .15s}
+.tr-bundle-wrap:has(#bundleCheck:checked){border-color:#007bff;background:#f0f7ff}
+.tr-bundle-check{display:flex;gap:12px;padding:14px;cursor:pointer;align-items:flex-start}
+.tr-bundle-check input[type=checkbox]{margin-top:3px;width:18px;height:18px;flex-shrink:0;accent-color:#007bff;cursor:pointer}
+.tr-bundle-label{display:flex;flex-direction:column;gap:4px}
+.tr-bundle-title{font-size:15px;font-weight:700;color:#111}
+.tr-bundle-desc{font-size:13px;color:#555;line-height:1.45}
+.tr-bundle-qty{display:flex;align-items:center;gap:12px;padding:10px 14px 14px;border-top:1px solid #dde6f5;background:rgba(0,123,255,.04)}
+.tr-bundle-qty label{font-size:13px;font-weight:600;color:#333;white-space:nowrap}
+.tr-qty-controls{display:flex;align-items:center;gap:0}
+.tr-qty-controls button{width:30px;height:30px;border:1.5px solid #ccc;background:#fff;font-size:18px;font-weight:700;cursor:pointer;border-radius:6px;line-height:1;color:#333;transition:border-color .1s}
+.tr-qty-controls button:hover{border-color:#007bff;color:#007bff}
+.tr-qty-controls span{min-width:36px;text-align:center;font-size:16px;font-weight:700;color:#111}
+.tr-bundle-total{font-size:15px;font-weight:700;color:#007bff;margin-left:auto}
+.tr-bundle-bullets{display:flex;flex-direction:column;gap:3px;margin-top:8px}
+.tr-bundle-bullets span{font-size:13px;color:#2e7d32;font-weight:600}
+.tr-bundle-ships{display:block;margin-top:8px;font-size:12px;color:#888;font-style:italic}
 `;
 
 // ── Step 2: intake form ──
