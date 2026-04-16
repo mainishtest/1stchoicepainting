@@ -11,6 +11,7 @@ export type Env = {
   RESEND_API_KEY: string;
   NOTIFY_EMAIL: string;
   STRIPE_SECRET_KEY: string;
+  STRIPE_PUBLISHABLE_KEY: string;
   STRIPE_WEBHOOK_SECRET?: string;
   // Cloudflare for SaaS (custom landing-page domains)
   CF_API_TOKEN?: string;

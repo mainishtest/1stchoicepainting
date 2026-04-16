@@ -604,27 +604,8 @@ function trialPage(): string {
         return;
       }
 
-      // Bundle selected — create Stripe Checkout session
-      fetch('/api/hardware/checkout', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ trial_id: trialId, qty: qty })
-      })
-      .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, data: d }; }); })
-      .then(function(chk){
-        if(chk.ok && chk.data.url){
-          window.location.href = chk.data.url;
-        } else {
-          // Checkout failed — skip bundle, still go to intake
-          showErr('Could not start printer checkout. You can add it later. Redirecting...');
-          setTimeout(function(){
-            window.location.href = '/trial/setup?id=' + encodeURIComponent(trialId);
-          }, 2000);
-        }
-      })
-      .catch(function(){
-        window.location.href = '/trial/setup?id=' + encodeURIComponent(trialId);
-      });
+      // Bundle selected — go to branded order page
+      window.location.href = '/hardware/order?trial_id=' + encodeURIComponent(trialId) + '&qty=' + qty;
     })
     .catch(function(){
       showErr('Connection error. Please try again.');

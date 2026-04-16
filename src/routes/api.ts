@@ -650,35 +650,37 @@ api.post("/api/stripe/webhook", async (c) => {
 
   try {
     switch (event.type) {
-      case "checkout.session.completed": {
-        const sess = event.data.object;
-
-        // Hardware bundle order
-        if (sess.metadata?.type === "hardware") {
-          const trialId = sess.metadata?.trial_id || null;
-          const orderQty = parseInt(sess.metadata?.qty || "1", 10);
+      case "payment_intent.succeeded": {
+        const pi = event.data.object;
+        // Hardware bundle order — save to hardware_orders
+        if (pi.metadata?.type === "hardware") {
+          const trialId = pi.metadata?.trial_id || null;
+          const orderQty = parseInt(pi.metadata?.qty || "1", 10);
           const unitCents = 9900;
-          const shipping = sess.shipping_details;
-          const shipAddr = shipping?.address ?? {};
+          const shipAddr = pi.shipping?.address ?? {};
           await sql`
             INSERT INTO hardware_orders (
               trial_signup_id, product_sku, product_name,
               qty, unit_price_cents, total_cents,
-              stripe_session_id, stripe_payment_intent_id, stripe_payment_status,
+              stripe_payment_intent_id, stripe_payment_status,
               shipping_name, shipping_email, shipping_address
             ) VALUES (
-              ${trialId}::UUID, 'printer-bundle-v1', 'QR Printer Bundle',
+              ${trialId}::UUID, 'printer-bundle-v1', 'Leave-Behind System',
               ${orderQty}, ${unitCents}, ${orderQty * unitCents},
-              ${sess.id}, ${sess.payment_intent || null}, 'paid',
-              ${shipping?.name || null}, ${sess.customer_details?.email || null},
+              ${pi.id}, 'paid',
+              ${pi.shipping?.name || pi.metadata?.shipping_name || null},
+              ${pi.receipt_email || pi.metadata?.shipping_email || null},
               ${JSON.stringify(shipAddr)}::JSONB
             )
-            ON CONFLICT (stripe_session_id) DO NOTHING
+            ON CONFLICT (stripe_payment_intent_id) DO NOTHING
           `;
-          break;
         }
+        break;
+      }
 
-        // Software subscription
+      case "checkout.session.completed": {
+        const sess = event.data.object;
+        // Software subscription only (hardware orders now use payment_intent.succeeded)
         const orgId = sess.metadata?.organization_id;
         if (orgId) {
           await applyToOrg(orgId, {

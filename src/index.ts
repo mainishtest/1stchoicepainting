@@ -12,6 +12,7 @@ import superPanel from "./routes/super";
 import sales from "./routes/sales";
 import checkout from "./routes/checkout";
 import trial from "./routes/trial";
+import hardware from "./routes/hardware";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -57,10 +58,11 @@ app.route("/", api);
 app.route("/", rep);
 app.route("/", admin);
 
-// Public: sales + checkout + trial intake
+// Public: sales + checkout + trial intake + hardware order
 app.route("/", sales);
 app.route("/", checkout);
 app.route("/", trial);
+app.route("/", hardware);
 
 // ── 404 catch-all (must be last) ──
 app.notFound((c) => {
